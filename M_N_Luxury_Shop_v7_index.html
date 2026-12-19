@@ -125,6 +125,19 @@ html{scroll-behavior:smooth;scroll-padding-top:92px}body{background:#fff9fb;colo
 .mn-admin-secret:focus-visible{opacity:1;outline:2px solid #b66e88;outline-offset:3px;border-radius:3px}
 @media(max-width:650px){.header-cart-btn svg{width:20px;height:20px}.mn-admin-secret{width:14px;height:14px;margin-top:6px}}
 </style>
+
+<style id="mn-product-image-picker-v8">
+.mn-photo-field{margin-top:14px}
+.mn-photo-pick{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:10px 18px;border:1px solid #e7c8d6;border-radius:10px;background:#fff7fa;color:#864f68;font-weight:700;cursor:pointer}
+.mn-photo-pick span{font-size:21px;line-height:1}
+.mn-photo-help,.mn-photo-storage-note{display:block;margin-top:8px;line-height:1.6;color:#8d7882;font-size:12px}
+.mn-photo-storage-note{padding:9px 11px;border-radius:8px;background:#fff7fa;border:1px solid #f1e3e9}
+.mn-photo-preview{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px;min-height:58px}
+.mn-photo-preview-item{width:68px;height:78px;position:relative;border:1px solid #ead6df;border-radius:8px;overflow:hidden;background:#fff}
+.mn-photo-preview-item img{width:100%;height:100%;object-fit:cover;display:block}
+.mn-photo-preview-item span{position:absolute;right:4px;top:4px;min-width:18px;height:18px;padding:0 4px;border-radius:20px;background:#8d526d;color:#fff;font-size:10px;display:grid;place-items:center}
+.mn-photo-empty{color:#a18d96;font-size:12px;padding:16px 0}
+</style>
 </head>
 <body>
 <div id="storeApp">
@@ -261,8 +274,97 @@ function changeStatus(id,status){let o=orders.find(x=>x.id===id);if(!o)return;le
 function productsHTML(){let low=products.filter(p=>p.stock<=2);return `<div class="welcome"><div><h1>${currentLang==='ar'?'إدارة المنتجات':'Gestion des produits'}</h1><p>${currentLang==='ar'?'أضف وعدّل منتجات المتجر والمخزون.':'Ajoutez et gérez les articles et les stocks.'}</p></div><button class="primary-btn" onclick="openProductEditor()">＋ ${currentLang==='ar'?'إضافة منتج':'Ajouter un produit'}</button></div>${low.length?`<div class="alert-box">⚠ ${currentLang==='ar'?'تنبيه: المنتجات التي بقي منها قطعتان أو أقل:':'Alerte : produits avec 2 pièces ou moins :'} ${low.map(p=>esc(p.name)+' ('+p.stock+')').join(' · ')}</div>`:''}<div class="panel"><div class="toolbar"><input placeholder="Rechercher un produit..." oninput="filterProductTable(this.value)"></div><div id="productTable">${productTable()}</div></div>`}
 function productTable(){return `<div class="table-wrap"><table><thead><tr><th>${currentLang==='ar'?'المنتج':'Produit'}</th><th>${currentLang==='ar'?'الفئة':'Catégorie'}</th><th>${currentLang==='ar'?'السعر':'Prix'}</th><th>${currentLang==='ar'?'المخزون':'Stock total'}</th><th>${currentLang==='ar'?'المقاسات':'Tailles'}</th><th>${currentLang==='ar'?'إجراءات':'Actions'}</th></tr></thead><tbody>${products.map(p=>`<tr><td><img class="table-thumb" src="${p.image}">${esc(p.name)}</td><td>${esc(p.category)}</td><td>${money(p.price)}</td><td class="${p.stock<=2?'stock-low':''}">${p.stock}</td><td>${esc(p.size)}</td><td><button class="action-btn" onclick="openProductEditor(${p.id})">${currentLang==='ar'?'تعديل':'Modifier'}</button> <button class="action-btn" onclick="deleteProduct(${p.id})">${currentLang==='ar'?'حذف':'Supprimer'}</button></td></tr>`).join('')}</tbody></table></div>`}
 function filterProductTable(q){let box=document.getElementById('productTable');box.innerHTML=productTable().replace(/<tbody>[\s\S]*?<\/tbody>/,`<tbody>${products.filter(p=>p.name.toLowerCase().includes(q.toLowerCase())).map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td>${money(p.price)}</td><td>${p.stock}</td><td>${esc(p.size)}</td><td><button class="action-btn" onclick="openProductEditor(${p.id})">Modifier</button></td></tr>`).join('')}</tbody>`)}
-function openProductEditor(id){let p=id?products.find(x=>x.id===id):{name:'',category:'Pyjamas',price:0,stock:0,size:'S, M, L',color:'Rose',image:'',description:''};let ar=currentLang==='ar';document.getElementById('detailTitle').textContent=ar?'بيانات المنتج':'Fiche produit';document.getElementById('detailBody').innerHTML=`<form id="productEditForm" onsubmit="saveProduct(event,${id||'null'})"><div class="field"><label>${ar?'اسم المنتج':'Nom du produit'}</label><input name="name" required value="${esc(p.name)}"></div><div class="form-grid"><div class="field"><label>${ar?'الفئة':'Catégorie'}</label><select name="category">${['Pyjamas','Abayas'].map(x=>`<option ${p.category===x?'selected':''}>${x}</option>`).join('')}</select></div><div class="field"><label>${ar?'السعر DA':'Prix DA'}</label><input type="number" name="price" required min="0" value="${p.price}"></div><div class="field"><label>${ar?'المخزون الإجمالي':'Stock total'}</label><input type="number" name="stock" required min="0" value="${p.stock}"></div><div class="field"><label>${ar?'المقاسات':'Tailles'}</label><input name="size" value="${esc(p.size)}"></div><div class="field"><label>${ar?'اللون':'Couleur'}</label><input name="color" value="${esc(p.color)}"></div><div class="field"><label>${ar?'رابط الصورة':'URL de l’image'}</label><input name="image" value="${esc(p.image)}" placeholder="https://..."></div></div><div class="field"><label>${ar?'الوصف':'Description'}</label><textarea name="description" rows="3">${esc(p.description)}</textarea></div><button class="primary-btn" style="width:100%" type="submit">${ar?'حفظ المنتج':'Enregistrer le produit'}</button></form>`;showModal('productModal')}
-function saveProduct(e,id){e.preventDefault();let f=new FormData(e.target),old=id?products.find(x=>x.id===id):null,image=f.get('image')||(old?old.image:'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=700&q=80'),p={id:id||Date.now(),name:f.get('name'),category:f.get('category'),price:Number(f.get('price')),stock:Number(f.get('stock')),size:f.get('size'),color:f.get('color'),image,images:old?(old.images||[old.image]):[image],bundle:old?!!old.bundle:false,description:f.get('description')};if(id){products=products.map(x=>x.id===id?p:x)}else products.unshift(p);save();closeModal('productModal');renderProducts();renderAdmin('products');notify(currentLang==='ar'?'تم حفظ المنتج':'Produit enregistré')}
+let mnSelectedProductImages=[];
+function mnRenderProductPhotoPreview(images){
+  const box=document.getElementById('productPhotoPreview');
+  if(!box)return;
+  const list=(images||[]).filter(Boolean);
+  box.innerHTML=list.length?list.map((src,i)=>`<div class="mn-photo-preview-item"><img src="${esc(src)}" alt="Photo ${i+1}"><span>${i+1}</span></div>`).join(''):`<div class="mn-photo-empty">${currentLang==='ar'?'لم يتم اختيار صور بعد':'Aucune photo sélectionnée'}</div>`;
+}
+function openProductEditor(id){
+  let p=id?products.find(x=>x.id===id):{name:'',category:'Pyjamas',price:0,stock:0,size:'S, M, L',color:'Rose',image:'',images:[],description:''};
+  let ar=currentLang==='ar';
+  mnSelectedProductImages=[];
+  const existingImages=(p.images&&p.images.length?p.images:(p.image?[p.image]:[]));
+  document.getElementById('detailTitle').textContent=ar?'بيانات المنتج':'Fiche produit';
+  document.getElementById('detailBody').innerHTML=`<form id="productEditForm" onsubmit="saveProduct(event,${id||'null'})">
+    <div class="field"><label>${ar?'اسم المنتج':'Nom du produit'}</label><input name="name" required value="${esc(p.name)}"></div>
+    <div class="form-grid">
+      <div class="field"><label>${ar?'الفئة':'Catégorie'}</label><select name="category">${['Pyjamas','Abayas'].map(x=>`<option ${p.category===x?'selected':''}>${x}</option>`).join('')}</select></div>
+      <div class="field"><label>${ar?'السعر DA':'Prix DA'}</label><input type="number" name="price" required min="0" value="${p.price}"></div>
+      <div class="field"><label>${ar?'المخزون الإجمالي':'Stock total'}</label><input type="number" name="stock" required min="0" value="${p.stock}"></div>
+      <div class="field"><label>${ar?'المقاسات':'Tailles'}</label><input name="size" value="${esc(p.size)}"></div>
+      <div class="field"><label>${ar?'اللون':'Couleur'}</label><input name="color" value="${esc(p.color)}"></div>
+    </div>
+    <div class="field mn-photo-field">
+      <label>${ar?'صور المنتج':'Photos du produit'}</label>
+      <input id="productImageFiles" name="productImages" type="file" accept="image/*" multiple hidden onchange="previewProductImages(this)">
+      <button class="action-btn mn-photo-pick" type="button" onclick="document.getElementById('productImageFiles').click()"><span aria-hidden="true">＋</span> ${ar?'اختيار الصور من الجهاز':'Choisir des photos'}</button>
+      <small class="mn-photo-help">${ar?'اختر حتى 4 صور من الهاتف أو الكمبيوتر. الصور الجديدة تستبدل الصور الحالية.':'Choisissez jusqu’à 4 photos depuis votre téléphone ou ordinateur. Les nouvelles photos remplaceront les anciennes.'}</small>
+      <div id="productPhotoPreview" class="mn-photo-preview"></div>
+      <small class="mn-photo-storage-note">${ar?'نسخة تجريبية: الصور تُحفظ في هذا المتصفح فقط. يلزم تخزين سحابي لعرضها لجميع الزبائن.':'Aperçu : les photos sont enregistrées dans ce navigateur uniquement. Un stockage cloud sera nécessaire pour les partager avec tous les visiteurs.'}</small>
+    </div>
+    <div class="field"><label>${ar?'الوصف':'Description'}</label><textarea name="description" rows="3">${esc(p.description)}</textarea></div>
+    <button class="primary-btn" style="width:100%" type="submit">${ar?'حفظ المنتج':'Enregistrer le produit'}</button>
+  </form>`;
+  mnRenderProductPhotoPreview(existingImages);
+  showModal('productModal');
+}
+function mnCompressImage(file){
+  return new Promise((resolve,reject)=>{
+    if(!file || !file.type || !file.type.startsWith('image/')){reject(new Error('Invalid image'));return;}
+    const reader=new FileReader();
+    reader.onerror=()=>reject(new Error('Image could not be read'));
+    reader.onload=()=>{
+      const img=new Image();
+      img.onerror=()=>reject(new Error('Invalid image'));
+      img.onload=()=>{
+        const maxSide=1200,scale=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight));
+        const canvas=document.createElement('canvas');
+        canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+        canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+        const ctx=canvas.getContext('2d');
+        if(!ctx){reject(new Error('Image processing unavailable'));return;}
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        try{resolve(canvas.toDataURL('image/webp',0.74));}
+        catch(err){reject(err);}
+      };
+      img.src=reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+async function previewProductImages(input){
+  const files=Array.from(input.files||[]);
+  if(!files.length)return;
+  if(files.length>4){notify(currentLang==='ar'?'يمكنك اختيار 4 صور كحد أقصى':'Vous pouvez choisir 4 photos maximum');input.value='';return;}
+  try{
+    const images=await Promise.all(files.map(mnCompressImage));
+    mnSelectedProductImages=images;
+    mnRenderProductPhotoPreview(images);
+  }catch(err){
+    mnSelectedProductImages=[];
+    notify(currentLang==='ar'?'تعذرت قراءة إحدى الصور. جرّب صورة أخرى.':'Impossible de lire une des photos. Essayez une autre image.');
+  }
+}
+function saveProduct(e,id){
+  e.preventDefault();
+  const form=e.target, f=new FormData(form), old=id?products.find(x=>x.id===id):null;
+  const selected=mnSelectedProductImages||[];
+  const images=selected.length?selected:(old?(old.images&&old.images.length?old.images:[old.image]):[]);
+  const fallback='https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=700&q=80';
+  const finalImages=images.length?images:[old&&old.image?old.image:fallback];
+  const p={id:id||Date.now(),name:f.get('name'),category:f.get('category'),price:Number(f.get('price')),stock:Number(f.get('stock')),size:f.get('size'),color:f.get('color'),image:finalImages[0],images:finalImages,bundle:old?!!old.bundle:false,description:f.get('description')};
+  if(id){products=products.map(x=>x.id===id?p:x)}else products.unshift(p);
+  try{save();}catch(err){
+    if(old){products=products.map(x=>x.id===id?old:x)}else{products=products.filter(x=>x.id!==p.id)}
+    notify(currentLang==='ar'?'مساحة التخزين في المتصفح غير كافية. اختر صوراً أقل أو أصغر.':'Espace de stockage insuffisant. Choisissez moins de photos ou des photos plus petites.');
+    return;
+  }
+  mnSelectedProductImages=[];
+  closeModal('productModal');renderProducts();renderAdmin('products');
+  notify(currentLang==='ar'?'تم حفظ المنتج':'Produit enregistré');
+}
 function deleteProduct(id){if(!confirm(currentLang==='ar'?'هل تريد حذف المنتج؟':'Supprimer ce produit ?'))return;products=products.filter(p=>p.id!==id);save();renderAdmin('products');renderProducts()}
 function deliveryHTML(){return `<div class="welcome"><div><h1>${currentLang==='ar'?'شركات التوصيل':'Partenaires de livraison'}</h1><p>${currentLang==='ar'?'واجهات شكلية فقط في هذه المرحلة. الطلبات تبقى داخل المتجر ولا تُرسل إلى شركات التوصيل.':'Interfaces visuelles uniquement à ce stade. Les commandes restent dans la boutique et ne sont envoyées à aucun transporteur.'}</p></div></div><div class="alert-box">${currentLang==='ar'?'لا يوجد أي ربط فعلي حالياً. عند تأكيد الزبون للطلبية، تُحفظ في قائمة الطلبيات داخل المتجر فقط.':'Aucune intégration active. Lorsqu’un client confirme une commande, elle est enregistrée uniquement dans la liste des commandes de la boutique.'}</div><div class="delivery-cards"><div class="delivery-card"><div class="delivery-logo">Yalidine</div><p>${currentLang==='ar'?'واجهة تجريبية لعرض شركة التوصيل. لا يتم إنشاء شحنات أو إرسال بيانات الزبائن.':'Aperçu visuel du transporteur. Aucun envoi ni aucune création d’expédition.'}</p><span class="delivery-state">${currentLang==='ar'?'واجهة فقط · غير مربوط':'Visuel uniquement · Non connecté'}</span><button class="action-btn" style="display:block;margin-top:17px;opacity:.65;cursor:not-allowed" type="button" disabled>${currentLang==='ar'?'غير مفعّل حالياً':'Non disponible'}</button></div><div class="delivery-card"><div class="delivery-logo">ZR Express</div><p>${currentLang==='ar'?'واجهة تجريبية لعرض شركة التوصيل. لا يتم إنشاء شحنات أو إرسال بيانات الزبائن.':'Aperçu visuel du transporteur. Aucun envoi ni aucune création d’expédition.'}</p><span class="delivery-state">${currentLang==='ar'?'واجهة فقط · غير مربوط':'Visuel uniquement · Non connecté'}</span><button class="action-btn" style="display:block;margin-top:17px;opacity:.65;cursor:not-allowed" type="button" disabled>${currentLang==='ar'?'غير مفعّل حالياً':'Non disponible'}</button></div></div>`}
 function reportsHTML(){let d=statDelivered(),m=d.filter(o=>new Date(o.date).getMonth()===new Date().getMonth()),y=d.filter(o=>new Date(o.date).getFullYear()===new Date().getFullYear());return `<div class="welcome"><div><h1>${currentLang==='ar'?'التقارير والإحصائيات':'Rapports & statistiques'}</h1><p>${currentLang==='ar'?'المداخيل تحسب من الطلبيات التي تم توصيلها فقط.':'Les ventes sont calculées uniquement sur les commandes livrées.'}</p></div><button class="action-btn" onclick="exportOrders()">⇩ Excel</button></div><div class="kpi-grid"><div class="kpi"><div class="kpi-top">${currentLang==='ar'?'إجمالي الطلبيات المسلّمة':'Commandes livrées'}</div><strong>${d.length}</strong></div><div class="kpi"><div class="kpi-top">${currentLang==='ar'?'هذا الشهر':'Ce mois'}</div><strong>${money(sumDelivered(m))}</strong></div><div class="kpi"><div class="kpi-top">${currentLang==='ar'?'هذه السنة':'Cette année'}</div><strong>${money(sumDelivered(y))}</strong></div><div class="kpi"><div class="kpi-top">${currentLang==='ar'?'متوسط الطلب':'Panier moyen'}</div><strong>${money(d.length?Math.round(sumDelivered(d)/d.length):0)}</strong></div></div><div class="panel"><div class="panel-title"><h3>${currentLang==='ar'?'تفصيل الحالات':'Répartition des commandes'}</h3></div>${statusSummary()}</div>`}
