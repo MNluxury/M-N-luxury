@@ -230,6 +230,7 @@ const mnHadSavedOrders=!!localStorage.getItem('mn_orders_v4');
 let mnAdminToken='';
 let mnSyncTimer=null;
 let mnSyncInProgress=false;
+let mnSyncPending=false;
 let products=load('mn_products_v4',seedProducts),orders=load('mn_orders_v4',[
 {id:'MN-1001',customer:'Sarah B.',phone:'0550 00 00 00',wilaya:'Alger',commune:'Bab Ezzouar',address:'Adresse démo',items:[{productId:1,name:'Pyjama Rouge à Pois',size:'M',color:'Rouge',qty:1,price:6900,image:seedProducts[0].image}],total:6900,status:'delivered',stockDeducted:true,date:new Date(Date.now()-86400000*3).toISOString(),note:''},
 {id:'MN-1002',customer:'Lina K.',phone:'0660 00 00 00',wilaya:'Blida',commune:'Blida',address:'Adresse démo',items:[{productId:2,name:'Pack Abaya Velours – Collection Signature',size:'L',color:'Noir',qty:1,price:8900,image:seedProducts[1].image}],total:8900,status:'transit',date:new Date(Date.now()-86400000).toISOString(),note:''},
@@ -253,17 +254,44 @@ async function mnApiRequest(path,options={},authenticated=true){
   const headers=new Headers(options.headers||{});
   if(options.body && !headers.has('Content-Type')) headers.set('Content-Type','application/json');
   if(authenticated && mnAdminToken) headers.set('Authorization','Bearer '+mnAdminToken);
-  const response=await fetch(MN_API_BASE+path,{...options,headers,cache:'no-store'});
+  let response;
+  try{
+    response=await fetch(MN_API_BASE+path,{...options,headers,cache:'no-store'});
+  }catch(networkError){
+    const err=new Error('تعذر الاتصال بخادم المتجر. تحقق من الإنترنت وإعدادات CORS.');
+    err.code='NETWORK_ERROR';
+    throw err;
+  }
   let data={};
-  try{data=await response.json()}catch(_){throw new Error('Réponse serveur illisible');}
-  if(!response.ok || data.ok===false) throw new Error(data.error||('HTTP '+response.status));
+  try{data=await response.json()}catch(_){
+    const err=new Error('الخادم أعاد استجابة غير مقروءة (HTTP '+response.status+').');
+    err.status=response.status;
+    err.code='INVALID_SERVER_RESPONSE';
+    throw err;
+  }
+  if(!response.ok || data.ok===false){
+    const err=new Error(data.error||('HTTP '+response.status));
+    err.status=response.status;
+    err.code=data.code||'API_ERROR';
+    err.details=data;
+    throw err;
+  }
   return data;
 }
 async function mnSyncAdminData(){
-  if(!mnAdminToken || mnSyncInProgress) return;
+  if(!mnAdminToken) return null;
+  if(mnSyncInProgress){mnSyncPending=true;return null;}
   mnSyncInProgress=true;
+  let lastResult=null;
   try{
-    return await mnApiRequest('/api/admin/sync',{method:'POST',body:JSON.stringify({products,orders})});
+    let passes=0;
+    do{
+      mnSyncPending=false;
+      const snapshot={products:products.slice(),orders:orders.slice()};
+      lastResult=await mnApiRequest('/api/admin/sync',{method:'POST',body:JSON.stringify(snapshot)});
+      passes++;
+    }while(mnSyncPending && passes<5);
+    return lastResult;
   }finally{mnSyncInProgress=false;}
 }
 async function mnLoadPublicProducts(){
@@ -301,22 +329,51 @@ function openCheckout(){if(!cart.length){notify('Votre panier est vide');return}
 async function submitOrder(e){
   e.preventDefault();
   const form=e.target;
+  if(!form || !form.reportValidity()) return;
+  if(!cart.length){notify(currentLang==='ar'?'السلة فارغة. أضف منتجاً قبل تأكيد الطلب.':'Votre panier est vide.');return;}
   const f=new FormData(form);
-  const o={id:'MN-'+(1000+Date.now()%899999),customer:f.get('customer'),phone:f.get('phone'),wilaya:f.get('wilaya'),commune:f.get('commune'),address:f.get('address'),note:f.get('note'),items:cart.map(x=>({...x})),total:cart.reduce((a,x)=>a+x.price*x.qty,0),status:'new',date:new Date().toISOString()};
+  const customer=String(f.get('customer')||'').trim();
+  const phone=String(f.get('phone')||'').trim();
+  const wilaya=String(f.get('wilaya')||'').trim();
+  const commune=String(f.get('commune')||'').trim();
+  const address=String(f.get('address')||'').trim();
+  if(!customer || !phone || !wilaya || !commune || !address){
+    notify(currentLang==='ar'?'يرجى ملء جميع المعلومات المطلوبة.':'Veuillez remplir tous les champs obligatoires.');
+    return;
+  }
+  // Images are stored with the product in D1; do not send large Base64 images with every order.
+  const orderItems=cart.map(({image,...item})=>({...item}));
+  const o={
+    id:'MN-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),
+    customer,phone,wilaya,commune,address,
+    note:String(f.get('note')||''),
+    items:orderItems,
+    total:cart.reduce((a,x)=>a+(Number(x.price)||0)*(Number(x.qty)||0),0),
+    status:'new',
+    date:new Date().toISOString()
+  };
   const submitButton=form.querySelector('button[type="submit"]');
-  if(submitButton)submitButton.disabled=true;
+  const originalButtonText=submitButton?submitButton.textContent:'';
+  if(submitButton){submitButton.disabled=true;submitButton.textContent=currentLang==='ar'?'جارٍ إرسال الطلب...':'Envoi en cours...';}
   try{
-    await mnApiRequest('/api/orders',{method:'POST',body:JSON.stringify(o)},false);
-    orders.unshift(o);
-    save();
+    const result=await mnApiRequest('/api/orders',{method:'POST',body:JSON.stringify(o)},false);
+    if(!result || result.ok!==true || !result.orderId){
+      throw new Error('Le serveur n’a pas confirmé l’enregistrement de la commande.');
+    }
+    // Keep the order in this browser for immediate display; the Worker already saved it in D1.
+    orders.unshift({...o,items:cart.map(x=>({...x}))});
+    saveLocalOnly();
     cart=[];
     updateCartCount();
     closeModal('checkoutModal');
     notify(currentLang==='ar'?'تم تسجيل طلبك بنجاح':'Votre commande a été enregistrée !');
   }catch(err){
     console.error('M&N order submission failed:',err);
-    notify(currentLang==='ar'?'تعذر إرسال الطلب. تحقق من الإنترنت وحاول مجدداً.':'La commande n’a pas pu être envoyée. Vérifiez Internet puis réessayez.');
-  }finally{if(submitButton)submitButton.disabled=false;}
+    const detail=String(err?.message||'Unknown error');
+    notify(currentLang==='ar'?'تعذر تأكيد الطلب: '+detail:'Commande non enregistrée : '+detail);
+  }finally{
+    if(submitButton){submitButton.disabled=false;submitButton.textContent=originalButtonText;}
+  }
 }
 function showModal(id){document.getElementById(id).classList.add('show')}function closeModal(id){document.getElementById(id).classList.remove('show')}document.querySelectorAll('.overlay').forEach(o=>o.addEventListener('click',e=>{if(e.target===o)o.classList.remove('show')}));
 function notify(msg){let n=document.getElementById('notice');n.textContent=msg;n.classList.add('show');setTimeout(()=>n.classList.remove('show'),2800)}
@@ -327,37 +384,57 @@ function openLogin(){document.getElementById('loginWrap').classList.add('show')}
   const button=document.querySelector('#loginWrap .primary-btn');
   if(!username || !password){notify(currentLang==='ar'?'أدخل اسم المستخدم وكلمة المرور':'Saisissez votre identifiant et votre mot de passe');return;}
   if(button)button.disabled=true;
+  mnAdminToken='';
   try{
-    mnAdminToken='';
+    // Stage 1: authenticate only. Credential errors are kept separate from data-sync errors.
     const auth=await mnApiRequest('/api/admin/login',{method:'POST',body:JSON.stringify({username,password})},false);
+    if(!auth || !auth.token) throw new Error('لم يرجع الخادم رمز دخول صالحاً.');
     mnAdminToken=auth.token;
     sessionStorage.setItem('mn_admin_token',mnAdminToken);
-    const remote=await mnApiRequest('/api/admin/data');
-    if((Array.isArray(remote.products)&&remote.products.length)||(Array.isArray(remote.orders)&&remote.orders.length)){
-      products=Array.isArray(remote.products)?remote.products:[];
-      orders=Array.isArray(remote.orders)?remote.orders:[];
-      saveLocalOnly();
-    }else{
-      // First administrator login: migrate this browser's saved catalogue once to the empty cloud database.
-      if(!mnHadSavedProducts && !products.length) products=seedProducts.slice();
-      orders=mnHadSavedOrders?orders.filter(o=>!(['MN-1001','MN-1002','MN-1003'].includes(String(o.id)) && o.address==='Adresse démo')):[];
-      saveLocalOnly();
-      await mnSyncAdminData();
-    }
+
     closeLogin();
     document.getElementById('loginPass').value='';
     document.getElementById('storeApp').style.display='none';
     document.getElementById('adminApp').classList.add('active');
+
+    // Stage 2: load cloud data or perform the first migration. A sync problem must not be shown as a bad password.
+    try{
+      const remote=await mnApiRequest('/api/admin/data');
+      const remoteProducts=Array.isArray(remote.products)?remote.products:[];
+      const remoteOrders=Array.isArray(remote.orders)?remote.orders:[];
+      if(remoteProducts.length || remoteOrders.length){
+        products=remoteProducts;
+        orders=remoteOrders;
+        saveLocalOnly();
+      }else{
+        if(!mnHadSavedProducts && !products.length) products=seedProducts.slice();
+        orders=mnHadSavedOrders?orders.filter(o=>!(['MN-1001','MN-1002','MN-1003'].includes(String(o.id)) && o.address==='Adresse démo')):[];
+        saveLocalOnly();
+        await mnSyncAdminData();
+      }
+      notify(currentLang==='ar'?'تم تسجيل الدخول ومزامنة البيانات بنجاح.':'Connexion réussie et données synchronisées.');
+    }catch(syncError){
+      console.error('M&N post-login data load/sync failed:',syncError);
+      notify(currentLang==='ar'?'تم الدخول للإدارة، لكن تعذرت مزامنة البيانات: '+String(syncError.message||'خطأ غير معروف'):'Connexion réussie, mais synchronisation impossible : '+String(syncError.message||'Unknown error'));
+    }
+
     renderProducts();
     renderAdmin('dashboard');
-    notify(currentLang==='ar'?'مرحباً بك في لوحة الإدارة':'Bienvenue dans votre espace administration');
-  }catch(err){
-    console.error('M&N admin login failed:',err);
+  }catch(authError){
+    console.error('M&N admin authentication failed:',authError);
     mnAdminToken='';
     sessionStorage.removeItem('mn_admin_token');
-    notify(currentLang==='ar'?'فشل تسجيل الدخول. تحقق من البيانات والاتصال.':'Connexion impossible. Vérifiez vos identifiants et la connexion.');
-  }finally{if(button)button.disabled=false;}
+    const message=String(authError?.message||'Erreur inconnue');
+    if(authError?.code==='INVALID_CREDENTIALS' || authError?.status===401){
+      notify(currentLang==='ar'?'اسم المستخدم أو كلمة المرور غير صحيحة. تأكد من ADMIN_USERNAME وADMIN_PASSWORD في Cloudflare.':'Nom d’utilisateur ou mot de passe incorrect.');
+    }else{
+      notify(currentLang==='ar'?'تعذر الاتصال بتسجيل دخول الإدارة: '+message:'Connexion impossible : '+message);
+    }
+  }finally{
+    if(button)button.disabled=false;
+  }
 }
+
 function logout(){mnAdminToken='';sessionStorage.removeItem('mn_admin_token');document.getElementById('adminApp').classList.remove('active');document.getElementById('storeApp').style.display='block';notify('Déconnexion réussie')}
 function goStore(){document.getElementById('adminApp').classList.remove('active');document.getElementById('storeApp').style.display='block';window.scrollTo(0,0)}
 let currentPage='dashboard';function showAdminPage(page,btn){currentPage=page;document.querySelectorAll('.side-link[data-page]').forEach(x=>x.classList.toggle('active',x.dataset.page===page));renderAdmin(page)}
