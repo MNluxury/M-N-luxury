@@ -374,7 +374,58 @@ function openProductEditorByKey(key){openProductEditor(mnProductIdFromKey(key))}
 function deleteProductByKey(key){deleteProduct(mnProductIdFromKey(key))}
 function mnAiChooseProductByKey(key){mnAiChooseProduct(mnProductIdFromKey(key))}
 function mnAiAddProductByKey(key){mnAiAddProduct(mnProductIdFromKey(key))}
-function renderProducts(){let arr=products.filter(p=>(activeCategory==='all'||p.category===activeCategory)&&(`${p.name} ${p.category}`).toLowerCase().includes((document.getElementById('storeSearch')?.value||'').toLowerCase()));let sort=document.getElementById('storeSort')?.value;if(sort==='low')arr.sort((a,b)=>a.price-b.price);if(sort==='high')arr.sort((a,b)=>b.price-a.price);document.getElementById('storeProducts').innerHTML=arr.map(p=>{const key=mnProductKey(p.id);return `<article class="product-card" data-product-key="${key}"><div class="product-img" onclick="openProductByKey('${key}')"><img src="${p.image}" alt="${esc(p.name)}" onerror="this.style.opacity='.2'"><button class="heart" onclick="event.stopPropagation();notify('♡')">♡</button></div><div class="product-info" onclick="openProductByKey('${key}')"><h3>${esc(p.name)}</h3><p>${money(p.price)}</p><span class="tag-demo">${p.bundle?(currentLang==='ar'?'عرض واحد · باقة':currentLang==='en'?'ONE OFFER · PACK':'OFFRE UNIQUE · PACK'):(currentLang==='ar'?'بيجامة':currentLang==='en'?'PYJAMA':'PYJAMA')}</span></div></article>`}).join('')||`<div class="empty">${currentLang==='ar'?'لا توجد منتجات حالياً': 'Aucun produit trouvé.'}</div>`}
+function mnProductCategoryBadge(p){
+  if(p.bundle)return currentLang==='ar'?'عرض واحد · باقة':currentLang==='en'?'ONE OFFER · PACK':'OFFRE UNIQUE · PACK';
+  const category=String(p.category||'Pyjamas').trim();
+  if(category==='DGABBA')return currentLang==='ar'?'جبة DJEBBA':'DJEBBA';
+  if(category==='Pyjamas')return currentLang==='ar'?'بيجامة':currentLang==='en'?'PYJAMA':'PYJAMA';
+  return esc(category);
+}
+function mnRenderDynamicCategories(){
+  const row=document.querySelector('.category-row');
+  if(!row)return;
+  row.querySelectorAll('[data-mn-dynamic-category="1"]').forEach(node=>node.remove());
+  const seen=new Set(['pyjamas','dgabba']);
+  const categories=[];
+  for(const product of products){
+    const name=String(product.category||'').trim();
+    const key=name.toLocaleLowerCase();
+    if(!name||seen.has(key))continue;
+    seen.add(key);
+    categories.push({name,product});
+  }
+  for(const item of categories){
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='category';
+    button.dataset.mnDynamicCategory='1';
+    button.setAttribute('aria-label',item.name);
+    button.addEventListener('click',()=>filterCategory(item.name));
+    const circle=document.createElement('div');
+    circle.className='category-circle';
+    const image=document.createElement('img');
+    image.alt=item.name;
+    image.loading='lazy';
+    const imageSource=(Array.isArray(item.product.images)&&item.product.images.length?item.product.images[0]:item.product.image)||'';
+    if(imageSource){image.src=imageSource;}else{image.style.display='none';}
+    circle.appendChild(image);
+    const label=document.createElement('b');
+    label.textContent=item.name;
+    button.append(circle,label);
+    row.appendChild(button);
+  }
+}
+function renderProducts(){
+  mnRenderDynamicCategories();
+  let arr=products.filter(p=>(activeCategory==='all'||p.category===activeCategory)&&(`${p.name} ${p.category}`).toLowerCase().includes((document.getElementById('storeSearch')?.value||'').toLowerCase()));
+  let sort=document.getElementById('storeSort')?.value;
+  if(sort==='low')arr.sort((a,b)=>a.price-b.price);
+  if(sort==='high')arr.sort((a,b)=>b.price-a.price);
+  document.getElementById('storeProducts').innerHTML=arr.map(p=>{
+    const key=mnProductKey(p.id);
+    return `<article class="product-card" data-product-key="${key}"><div class="product-img" onclick="openProductByKey('${key}')"><img src="${p.image}" alt="${esc(p.name)}" onerror="this.style.opacity='.2'"><button class="heart" onclick="event.stopPropagation();notify('♡')">♡</button></div><div class="product-info" onclick="openProductByKey('${key}')"><h3>${esc(p.name)}</h3><p>${money(p.price)}</p><span class="tag-demo">${mnProductCategoryBadge(p)}</span></div></article>`;
+  }).join('')||`<div class="empty">${currentLang==='ar'?'لا توجد منتجات حالياً':'Aucun produit trouvé.'}</div>`;
+}
 function filterCategory(c){activeCategory=c;document.getElementById('products').scrollIntoView({behavior:'smooth'});renderProducts()}
 function focusSearch(){document.getElementById('products').scrollIntoView({behavior:'smooth'});setTimeout(()=>document.getElementById('storeSearch').focus(),400)}
 function openProduct(id){detailProduct=products.find(p=>String(p.id)===String(id));if(!detailProduct)return;detailQty=1;document.getElementById('detailTitle').textContent=detailProduct.name;let ar=currentLang==='ar',en=currentLang==='en',gallery=(detailProduct.images&&detailProduct.images.length?detailProduct.images:[detailProduct.image]);document.getElementById('detailBody').innerHTML=`<div class="product-detail"><div class="detail-gallery"><img class="detail-main-image" id="detailMainImage" src="${gallery[0]}" alt="${esc(detailProduct.name)}"><div class="detail-thumbs">${gallery.map((src,i)=>`<button type="button" class="detail-thumb ${i===0?'active':''}" onclick="setDetailImage(${i})" aria-label="Photo ${i+1}"><img src="${src}" alt=""></button>`).join('')}</div></div><div>${detailProduct.bundle?`<span class="bundle-tag">${ar?'عرض واحد · باقة':en?'ONE OFFER · PACK':'OFFRE UNIQUE · PACK'}</span>`:''}<div class="detail-price">${money(detailProduct.price)}</div><p class="muted">${esc(detailProduct.description)}</p><p class="muted"><b>${ar?'الفئة':en?'Category':'Catégorie'}:</b> ${esc(detailProduct.category)}<br><b>${ar?'الألوان':en?'Colors':'Couleurs'}:</b> ${esc(detailProduct.color)}<br><b>${ar?'المقاسات':en?'Sizes':'Tailles'}:</b> ${esc(detailProduct.size)}</p><div class="field"><label>${ar?'المقاس':en?'Size':'Taille'}</label><select id="detailSize">${detailProduct.size.split(',').map(s=>`<option>${s.trim()}</option>`).join('')}</select></div><div class="field"><label>${ar?'اللون':en?'Color':'Couleur'}</label><select id="detailColor">${detailProduct.color.split(',').map(c=>`<option>${esc(c.trim())}</option>`).join('')}</select></div><div class="qty-control"><button onclick="changeDetailQty(-1)">−</button><span id="detailQty">1</span><button onclick="changeDetailQty(1)">+</button></div><p class="muted">${ar?'المتوفر':en?'Available':'Disponible'}: ${detailProduct.stock}</p><button class="primary-btn" style="width:100%" onclick="addToCart()">${ar?'أضف إلى السلة':en?'ADD TO CART':'AJOUTER AU PANIER'}</button><button class="action-btn" style="width:100%;margin-top:8px;padding:12px" onclick="buyNow()">${ar?'اشترِ الآن':en?'BUY NOW':'ACHETER MAINTENANT'}</button></div></div>`;showModal('productModal')}
@@ -586,21 +637,37 @@ function mnRenderProductPhotoPreview(images){
   const list=(images||[]).filter(Boolean);
   box.innerHTML=list.length?list.map((src,i)=>`<div class="mn-photo-preview-item"><img src="${esc(src)}" alt="Photo ${i+1}"><span>${i+1}</span></div>`).join(''):`<div class="mn-photo-empty">${currentLang==='ar'?'لم يتم اختيار صور بعد':'Aucune photo sélectionnée'}</div>`;
 }
+function mnHandleCategoryChoice(value){
+  const wrap=document.getElementById('mnNewCategoryWrap');
+  const input=document.getElementById('mnNewCategoryInput');
+  const isNew=value==='__mn_add_category__';
+  if(wrap)wrap.classList.toggle('hidden',!isNew);
+  if(input){
+    input.required=isNew;
+    if(!isNew)input.value='';
+    if(isNew)input.focus();
+  }
+}
 function openProductEditor(id){
   let p=id!==null&&id!==undefined&&id!==''?products.find(x=>String(x.id)===String(id)):{name:'',category:'Pyjamas',price:0,stock:0,size:'S, M, L',color:'Rose',image:'',images:[],description:''};
   let ar=currentLang==='ar';
   mnSelectedProductImages=[];
   const existingImages=(p.images&&p.images.length?p.images:(p.image?[p.image]:[]));
+  const categoryValues=['Pyjamas','DGABBA'];
+  products.forEach(item=>{const value=String(item.category||'').trim();if(value&&!categoryValues.some(x=>x.toLocaleLowerCase()===value.toLocaleLowerCase()))categoryValues.push(value);});
+  if(p.category&&!categoryValues.some(x=>x.toLocaleLowerCase()===String(p.category).trim().toLocaleLowerCase()))categoryValues.push(String(p.category).trim());
+  const categoryOptions=categoryValues.map(value=>`<option value="${esc(value)}" ${String(p.category||'Pyjamas')===value?'selected':''}>${value==='DGABBA'?'DJEBBA':esc(value)}</option>`).join('');
   document.getElementById('detailTitle').textContent=ar?'بيانات المنتج':'Fiche produit';
   document.getElementById('detailBody').innerHTML=`<form id="productEditForm" onsubmit='saveProduct(event,${id===null||id===undefined?"null":JSON.stringify(String(id))})'>
     <div class="field"><label>${ar?'اسم المنتج':'Nom du produit'}</label><input name="name" required value="${esc(p.name)}"></div>
     <div class="form-grid">
-      <div class="field"><label>${ar?'الفئة':'Catégorie'}</label><select name="category">${['Pyjamas','DGABBA'].map(x=>`<option value="${x}" ${p.category===x?'selected':''}>${x==='DGABBA'?'DJEBBA':x}</option>`).join('')}</select></div>
+      <div class="field"><label>${ar?'الفئة':'Catégorie'}</label><select name="category" required onchange="mnHandleCategoryChoice(this.value)">${categoryOptions}<option value="__mn_add_category__">${ar?'＋ إضافة فئة جديدة':'＋ Ajouter une catégorie'}</option></select></div>
       <div class="field"><label>${ar?'السعر DA':'Prix DA'}</label><input type="number" name="price" required min="0" value="${p.price}"></div>
       <div class="field"><label>${ar?'المخزون الإجمالي':'Stock total'}</label><input type="number" name="stock" required min="0" value="${p.stock}"></div>
       <div class="field"><label>${ar?'المقاسات':'Tailles'}</label><input name="size" value="${esc(p.size)}"></div>
       <div class="field"><label>${ar?'اللون':'Couleur'}</label><input name="color" value="${esc(p.color)}"></div>
     </div>
+    <div class="field hidden" id="mnNewCategoryWrap"><label>${ar?'اسم الفئة الجديدة':'Nom de la nouvelle catégorie'}</label><input id="mnNewCategoryInput" name="newCategory" type="text" maxlength="40" placeholder="${ar?'مثال: فساتين':'Ex. : Robes'}" autocomplete="off"></div>
     <div class="field mn-photo-field">
       <label>${ar?'صور المنتج':'Photos du produit'}</label>
       <input id="productImageFiles" name="productImages" type="file" accept="image/*" multiple hidden onchange="previewProductImages(this)">
@@ -691,7 +758,13 @@ async function saveProduct(e,id){
   const product={
     id:productId,
     name:String(f.get('name')||'').trim(),
-    category:String(f.get('category')||'Pyjamas'),
+    category:(()=>{
+      const choice=String(f.get('category')||'Pyjamas').trim();
+      let value=choice==='__mn_add_category__'?String(f.get('newCategory')||'').trim():choice;
+      if(!value)return '';
+      const existingCategory=products.find(item=>String(item.category||'').trim().toLocaleLowerCase()===value.toLocaleLowerCase());
+      return existingCategory?String(existingCategory.category).trim():value;
+    })(),
     price:Number(f.get('price')),
     stock:Number(f.get('stock')),
     size:String(f.get('size')||''),
@@ -701,6 +774,10 @@ async function saveProduct(e,id){
     bundle:old?!!old.bundle:false,
     description:String(f.get('description')||'')
   };
+  if(!product.category){
+    notify(currentLang==='ar'?'أدخل اسم الفئة الجديدة أو اختر فئة موجودة.':'Saisissez le nom de la nouvelle catégorie ou choisissez une catégorie existante.');
+    return;
+  }
   if(!product.name||!Number.isFinite(product.price)||!Number.isFinite(product.stock)||product.price<0||product.stock<0){
     notify(currentLang==='ar'?'تحقق من اسم المنتج والسعر والمخزون.':'Vérifiez le nom, le prix et le stock.');
     return;
